@@ -3,7 +3,7 @@
 **Candidate Name:** Divyam Choudhary  
 **Institution & Roll Identifier:** Vellore Institute of Technology, Bhopal | 23BCE11129  
 **GitHub Repository Link:** https://github.com/Divyamchoudharyy/VoiceGuard  
-**Target Commit Hash:** to be filled after local freeze
+**Target Commit Hash:** 55c965ae2ba2308cccff639246eeeadc30973288
 
 ## 1. Problem Definition
 
