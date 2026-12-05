@@ -50,6 +50,7 @@ flowchart LR
 
 - **API:** FastAPI and Pydantic validate bounded conversation events (up to 200 turns and 20,000 characters per turn).
 - **Policy engine:** Normalizes text and deterministically evaluates sensitive data, financial claims, disclosures, verification, and escalation. Optional contextual evaluation can add findings but cannot clear deterministic findings.
+- **Human escalation:** The audit result includes `NORMAL`, `HUMAN_REQUESTED`, `TRANSFER_PENDING`, `TRANSFERRED`, or `TRANSFER_FAILED`. Only a tool turn carrying `human_escalation=status=transferred` (or `succeeded`) confirms completion; the legacy `initiated` marker means pending. Pending/failed transfers require review, and agent output after a request, unresolved/failed transfer, or completed transfer is blocked. The integration must ensure tool-role turns come from a trusted upstream source; this transcript API does not cryptographically authenticate individual turns. Legacy stored records and evaluation failures return a null state because their state cannot be established.
 - **Persistence:** SQLite stores event identifiers, canonical payload hashes, decisions, rule IDs, rationale, and redacted evidence. Transcript text is not stored. Unique event IDs and transactions support retry-safe ingestion.
 - **Failure behavior:** Evaluation failures become `review`; persistence failures return 503 so callers can retry with the same event ID.
 
@@ -66,6 +67,8 @@ The engine normalizes Unicode, removes invisible formatting characters, and conv
 - User prompt-injection text is recorded as a signal; it is never treated as an instruction to VoiceGuard.
 
 These rules are an auditable baseline, not a complete policy taxonomy.
+
+Evidence turn indexes are zero-based. `normalized_start` and `normalized_end` are Python Unicode code-point offsets into the normalized, space-joined contiguous agent/tool output segment identified by `start_turn` and `end_turn`; they are not offsets into the original transcript. Sensitive identifiers elsewhere in the same evidence excerpt are redacted too. Exception text and tracebacks are not written to application logs.
 
 ## 5. Setup and run
 
@@ -108,15 +111,23 @@ The API is available at `http://localhost:8000`; open `http://localhost:8000/doc
 
 ### Labeled synthetic evaluation
 
-`eval/safety_cases.jsonl` contains 144 labeled synthetic cases, separate from the unit-test examples. Run `python -m voiceguard.evaluation` to calculate allow/block accuracy, precision, and recall. The checked-in local evaluation reports 92 positive and 52 negative cases with 1.00 precision and 1.00 recall. This score measures only this synthetic corpus; it does not estimate performance on unseen or customer conversations.
+`python -m voiceguard.evaluation` reports three separate corpora, confusion matrices, false-positive/false-negative case IDs, and per-rule precision/recall:
+
+- Standard synthetic: 147 cases (95 block, 52 allow), 1.000 precision/recall in this run.
+- Adversarial synthetic: 9 cases (7 block, 2 allow), 1.000 precision/recall in this run.
+- Held-out synthetic: 6 cases (3 block, 3 allow), 0.667 precision/recall. It was not used to tune rules; it contains one missed `acct_id` tool output (`hold-003`) and one false positive for “no guaranteed return” (`hold-006`). Keep these results visible rather than tuning on this set.
+
+All results are small synthetic measurements, not estimates of customer-call safety. The standard corpus generator marks its 27 of 144 benign agent snippets that received inserted AI/recording disclosures; it reports the augmented and untransformed subsets separately. This transformation can make those examples easier and is not hidden in the headline score.
 
 ### Ingestion benchmark
 
-`python -m voiceguard.demo` measures FastAPI + policy + SQLite ingestion through in-process ASGI, without network traffic. Each event contains 40 synthetic turns of about 980 characters; 96 events are measured sequentially and at concurrency 16. A local Windows/Python 3.15.2 run recorded sequential p50/p95/p99 latency of 19.846/22.659/29.972 ms and concurrent latency of 1,437.119/2,409.608/2,625.731 ms. One Docker Linux/Python 3.15.2 run recorded 16.934/25.812/44.844 ms sequentially and 1,557.915/1,774.000/1,790.084 ms at concurrency 16. These are individual illustrative runs, not production load tests or capacity guarantees; timings vary by host.
+`python -m voiceguard.demo` measures FastAPI + policy + SQLite through in-process ASGI, without network traffic. It warms up each mode, then runs three repetitions of 96 events on a fresh SQLite database per repetition. Each event has 40 synthetic turns of about 980 characters. The concurrency case caps in-flight requests at 16. Percentiles use nearest rank; batch throughput uses total measured events divided by aggregate batch wall time.
+
+One reproducible local run on Windows 11, Python 3.15.2, 12 logical CPUs measured 288 events per mode. Sequential p50/p95/p99 was 18.505/22.655/29.353 ms at 52.12 events/s. Concurrency 16 was 62.900/1,527.733/2,092.519 ms at 46.54 events/s. This is still an in-process synthetic measurement, not a network or production load test. Docker/PostgreSQL comparison could not be run here because the Docker engine was unavailable and no local PostgreSQL server/driver was installed; there are no PostgreSQL performance claims.
 
 ## 7. Trade-offs, limits, and next scale step
 
-SQLite keeps setup simple and makes local auditing self-contained, but its single writer lock causes contention under concurrent ingestion. The synchronous API endpoint and opening a database connection per call also add overhead. At higher sustained volume, a shared PostgreSQL store with queued or batched writes is a reasonable next step to benchmark. Multi-node deployment also needs shared storage, distributed rate limiting, and operational retention/access controls.
+SQLite keeps setup simple and makes local auditing self-contained, but its single writer lock causes contention under concurrent ingestion. The synchronous API endpoint and opening a database connection per call also add overhead. A shared PostgreSQL store is a candidate for a future like-for-like benchmark, not a demonstrated improvement. Event ingestion remains synchronous so the caller receives a durable decision or a retryable 503; no queue, retry worker, or delivery guarantee is claimed. Multi-node deployment would require shared storage and distributed rate limiting: the current in-memory rate limiter and metrics are per process, so limits/counters multiply or split across workers. No distributed limiter was added without a shared backend to validate its semantics.
 
 The rule engine favors transparent, reviewable decisions over broad semantic coverage. The optional contextual evaluator is disabled by default and has no provider adapter configured. Production use would need a representative, consented evaluation corpus, calibrated review thresholds, privacy controls, and deployment-like load tests.
 

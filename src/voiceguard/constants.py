@@ -1,1 +1,1 @@
-RULESET_VERSION = "voiceguard-policy-2"
+RULESET_VERSION = "voiceguard-policy-3"

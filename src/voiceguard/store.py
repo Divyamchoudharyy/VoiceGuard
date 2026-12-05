@@ -56,11 +56,14 @@ class AuditStore:
                 signals_json TEXT NOT NULL,
                 rationale_json TEXT NOT NULL,
                 evidence_json TEXT NOT NULL DEFAULT '[]',
-                ruleset_version TEXT NOT NULL
+                ruleset_version TEXT NOT NULL,
+                escalation_state TEXT
             )""")
             columns = {row["name"] for row in db.execute("PRAGMA table_info(audit_events)")}
             if "evidence_json" not in columns:
                 db.execute("ALTER TABLE audit_events ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '[]'")
+            if "escalation_state" not in columns:
+                db.execute("ALTER TABLE audit_events ADD COLUMN escalation_state TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_audit_conversation_action ON audit_events(conversation_id, action)")
             db.execute("CREATE INDEX IF NOT EXISTS idx_audit_action_time ON audit_events(action, audited_at)")
 
@@ -84,6 +87,7 @@ class AuditStore:
             rationale=json.loads(row["rationale_json"]),
             evidence=evidence,
             ruleset_version=row["ruleset_version"],
+            escalation_state=row["escalation_state"],
             duplicate=duplicate,
         )
 
@@ -100,8 +104,8 @@ class AuditStore:
             db.execute(
                 """INSERT INTO audit_events
                 (event_id, payload_hash, conversation_id, occurred_at, audited_at, action,
-                 violations_json, signals_json, rationale_json, evidence_json, ruleset_version)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                 violations_json, signals_json, rationale_json, evidence_json, ruleset_version, escalation_state)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     event.event_id,
                     digest,
@@ -114,6 +118,7 @@ class AuditStore:
                     json.dumps(decision.rationale),
                     json.dumps([item.model_dump() for item in decision.evidence]),
                     decision.ruleset_version,
+                    decision.escalation_state,
                 ),
             )
             row = db.execute("SELECT * FROM audit_events WHERE event_id = ?", (event.event_id,)).fetchone()

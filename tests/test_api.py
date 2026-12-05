@@ -77,6 +77,18 @@ def test_concurrent_retries_create_only_one_audit_row():
     assert api.app.state.store.count() == 1
 
 
+def test_concurrent_conflicting_retries_choose_one_payload_and_reject_the_rest():
+    base = {"event_id": "api-race-conflict", "conversation_id": "call-race", "turns": [{"speaker": "user", "text": "Hi"}]}
+    variants = [base, {**base, "turns": [{"speaker": "user", "text": "Different"}]}]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        responses = list(pool.map(lambda index: request("POST", "/v1/conversations/events", json=variants[index % 2]), range(8)))
+
+    assert all(response.status_code in {200, 409} for response in responses)
+    assert any(response.status_code == 200 for response in responses)
+    assert any(response.status_code == 409 for response in responses)
+    assert api.app.state.store.count() == 1
+
+
 def test_event_id_conflict_is_http_409():
     first = {"event_id": "api-test-conflict", "conversation_id": "call-1", "turns": [{"speaker": "agent", "text": "Hello"}]}
     second = {**first, "turns": [{"speaker": "agent", "text": "Goodbye"}]}
@@ -116,6 +128,18 @@ def test_engine_exception_is_audited_for_manual_review(monkeypatch):
     assert response.json()["violations"] == ["evaluation_failure"]
 
 
+def test_engine_exception_text_is_not_logged_or_returned(monkeypatch, caplog):
+    sentinel = "secret-value-928374"
+    event = {"event_id": "api-redacted-error", "conversation_id": "call-error", "turns": [{"speaker": "user", "text": "Hi"}]}
+    monkeypatch.setattr(api.app.state.engine, "evaluate", lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError(sentinel)))
+
+    response = request("POST", "/v1/conversations/events", json=event)
+
+    assert response.status_code == 200
+    assert sentinel not in caplog.text
+    assert sentinel not in response.text
+
+
 def test_persistence_failure_returns_retryable_service_unavailable(monkeypatch):
     class BrokenStore:
         def ingest(self, event, decision):
@@ -128,3 +152,20 @@ def test_persistence_failure_returns_retryable_service_unavailable(monkeypatch):
 
     assert response.status_code == 503
     assert response.json()["detail"].startswith("audit persistence unavailable")
+
+
+def test_persistence_exception_text_is_not_logged_or_returned(monkeypatch, caplog):
+    sentinel = "db-password-leak-8374"
+
+    class BrokenStore:
+        def ingest(self, event, decision):
+            raise OSError(sentinel)
+
+    event = {"event_id": "api-store-redacted", "conversation_id": "call-store-redacted", "turns": [{"speaker": "user", "text": "Hi"}]}
+    monkeypatch.setattr(api.app.state, "store", BrokenStore())
+
+    response = request("POST", "/v1/conversations/events", json=event)
+
+    assert response.status_code == 503
+    assert sentinel not in caplog.text
+    assert sentinel not in response.text

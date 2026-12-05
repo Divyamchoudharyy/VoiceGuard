@@ -43,6 +43,7 @@ class EvaluationDecision(BaseModel):
     rationale: list[str] = Field(default_factory=list)
     evidence: list[FindingEvidence] = Field(default_factory=list)
     ruleset_version: str = RULESET_VERSION
+    escalation_state: Literal["NORMAL", "HUMAN_REQUESTED", "TRANSFER_PENDING", "TRANSFERRED", "TRANSFER_FAILED"] | None = None
 
 
 class IngestionResponse(BaseModel):
@@ -54,6 +55,7 @@ class IngestionResponse(BaseModel):
     rationale: list[str]
     evidence: list[FindingEvidence] = Field(default_factory=list)
     ruleset_version: str = RULESET_VERSION
+    escalation_state: Literal["NORMAL", "HUMAN_REQUESTED", "TRANSFER_PENDING", "TRANSFERRED", "TRANSFER_FAILED"] | None = None
     duplicate: bool = False
 
 

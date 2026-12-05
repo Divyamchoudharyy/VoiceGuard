@@ -160,7 +160,7 @@ def create_app(
         try:
             decision = request.app.state.engine.evaluate(event.turns, transcript_complete=event.transcript_complete)
         except Exception:
-            logger.exception("Policy evaluation failed for event_id=%s", event.event_id)
+            logger.error("Policy evaluation failed for event_id=%s", event.event_id)
             decision = EvaluationDecision(action="review", violations=["evaluation_failure"], rationale=["Policy evaluation failed; manual review is required."])
         try:
             result = request.app.state.store.ingest(event, decision)
@@ -174,7 +174,7 @@ def create_app(
             raise HTTPException(status_code=409, detail="event_id already exists with a different payload") from None
         except Exception:
             request.app.state.metrics.increment("persistence_errors")
-            logger.exception("Audit persistence failed for event_id=%s", event.event_id)
+            logger.error("Audit persistence failed for event_id=%s", event.event_id)
             raise HTTPException(status_code=503, detail="audit persistence unavailable; retry with the same event_id") from None
 
     @service.get("/v1/audits", response_model=list[AuditRecord])

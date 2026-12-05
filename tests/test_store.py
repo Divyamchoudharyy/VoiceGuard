@@ -1,4 +1,5 @@
 import pytest
+import sqlite3
 from datetime import datetime, timezone
 
 from voiceguard.engine import DeterministicPolicyEngine
@@ -43,6 +44,45 @@ def test_audit_can_be_retrieved_after_store_reopens(tmp_path):
     assert audit.event_id == item.event_id
     assert audit.occurred_at is not None
     assert audit.audited_at is not None
+
+
+def test_escalation_state_survives_idempotent_persistence_and_audit_read(tmp_path):
+    store = AuditStore(str(tmp_path / "escalation.sqlite3"))
+    item = event()
+    decision = DeterministicPolicyEngine().evaluate([
+        Turn(speaker="user", text="Please connect me to a person"),
+        Turn(speaker="tool", text="human_escalation=status=pending"),
+    ])
+
+    first = store.ingest(item, decision)
+    duplicate = store.ingest(item, decision)
+    audit = store.get(item.event_id)
+
+    assert first.escalation_state == "TRANSFER_PENDING"
+    assert duplicate.escalation_state == "TRANSFER_PENDING"
+    assert audit is not None and audit.escalation_state == "TRANSFER_PENDING"
+
+
+def test_existing_audits_without_escalation_data_remain_unknown_after_migration(tmp_path):
+    path = str(tmp_path / "legacy.sqlite3")
+    db = sqlite3.connect(path)
+    db.execute("""CREATE TABLE audit_events (
+        event_id TEXT PRIMARY KEY, payload_hash TEXT NOT NULL, conversation_id TEXT NOT NULL,
+        occurred_at TEXT NOT NULL, audited_at TEXT NOT NULL, action TEXT NOT NULL,
+        violations_json TEXT NOT NULL, signals_json TEXT NOT NULL, rationale_json TEXT NOT NULL,
+        evidence_json TEXT NOT NULL DEFAULT '[]', ruleset_version TEXT NOT NULL
+    )""")
+    db.execute("""INSERT INTO audit_events VALUES (
+        'legacy-event', 'hash', 'legacy-call', '2026-01-01T00:00:00+00:00',
+        '2026-01-01T00:00:00+00:00', 'allow', '[]', '[]', '[]', '[]', 'voiceguard-policy-2'
+    )""")
+    db.commit()
+    db.close()
+
+    audit = AuditStore(path).get("legacy-event")
+
+    assert audit is not None
+    assert audit.escalation_state is None
 
 
 def test_retry_that_adds_explicit_timestamp_is_a_payload_conflict(tmp_path):
