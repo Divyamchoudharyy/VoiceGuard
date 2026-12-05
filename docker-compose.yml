@@ -1,0 +1,29 @@
+services:
+  voiceguard-check:
+    build:
+      context: .
+      target: verify
+    image: voiceguard:verify
+
+  voiceguard-server:
+    profiles: [server]
+    build:
+      context: .
+      target: runtime
+    image: voiceguard:server
+    ports:
+      - "8000:8000"
+    environment:
+      VOICEGUARD_DB_PATH: /data/voiceguard.sqlite3
+    volumes:
+      - voiceguard-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  voiceguard-data:

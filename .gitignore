@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+data/
+*.sqlite3
+/work/
+.uv-cache/
+.coverage.*
+dist/
+build/
+*.egg-info/

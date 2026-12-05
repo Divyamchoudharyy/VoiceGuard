@@ -1,0 +1,33 @@
+[project]
+name = "voiceguard"
+version = "0.1.0"
+description = "Deterministic safety auditing for AI voice-agent transcripts"
+requires-python = ">=3.12,<3.16"
+dependencies = [
+  "fastapi==0.165.1",
+  "pydantic==2.14.4",
+  "uvicorn==0.55.0",
+]
+
+[dependency-groups]
+dev = [
+  "httpx==0.29.0",
+  "pytest==9.2.0",
+]
+
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/voiceguard"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = [
+  "ignore:The opentelemetry\\._logs module is deprecated.*:DeprecationWarning:fastapi\\.telemetry\\._api",
+]
+
+[tool.ruff]
+line-length = 120
